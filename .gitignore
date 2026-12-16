@@ -1,0 +1,39 @@
+# Local environment & caches
+env.sh
+.env
+.venv/
+venv/
+envs/
+cache/
+tmp/
+.cache/
+
+# Heavy model weights, datasets, training artifacts & logs (root-level only)
+/models/
+/data/
+/outputs/
+/logs/
+/repos/
+/reports/
+*.safetensors
+*.bin
+*.pt
+*.pth
+*.ckpt
+*.parquet
+*.jsonl
+*.tfevents*
+
+# Python / IDE / OS
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.DS_Store
+.vscode/
+.idea/

@@ -1,0 +1,24 @@
+# Tested stack on 4 x NVIDIA RTX A6000 (Driver 550.67 / CUDA 12.4 / Python 3.11)
+# Install PyTorch CUDA 12.4 wheels first:
+#   pip install torch==2.6.0 torchvision==0.21.0 torchaudio==2.6.0 --index-url https://download.pytorch.org/whl/cu124
+#   pip install flash-attn==2.7.4.post1 --no-build-isolation
+# Then install this file and editable ms-swift (see patches/README.md).
+
+vllm==0.8.5.post1
+transformers==4.56.2
+tokenizers==0.22.2
+trl==0.26.2
+peft==0.22.0
+deepspeed==0.20.2
+accelerate==1.16.0
+qwen-vl-utils==0.0.14
+math-verify==0.9.0
+opencv-python-headless>=4.10.0
+pillow>=10.4.0
+pyarrow>=17.0.0
+matplotlib>=3.9.0
+numpy>=1.26.0
+openai>=1.55.0
+requests>=2.32.0
+tensorboard>=2.17.0
+pytest>=8.0.0

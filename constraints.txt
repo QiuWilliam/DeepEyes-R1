@@ -1,0 +1,8 @@
+# Version constraints for NVIDIA Driver 550.67 (CUDA 12.4) + Qwen2.5-VL + ms-swift
+torch==2.6.0+cu124
+torchvision==0.21.0+cu124
+torchaudio==2.6.0+cu124
+vllm==0.8.5.post1
+transformers==4.56.2
+tokenizers==0.22.2
+trl==0.26.2
