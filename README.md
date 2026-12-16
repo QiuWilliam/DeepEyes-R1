@@ -3,14 +3,14 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Base_Model-Qwen2.5--VL--7B--Instruct-blue" alt="Base Model"/>
   <img src="https://img.shields.io/badge/Task-High--Res_%26_Degraded_Visual_Reasoning-purple" alt="Task"/>
-  <img src="https://img.shields.io/badge/Method-Stateful_Multi--Tool_%2B_SFT_%2B_Composite_Reward_%2B_DAPO-teal" alt="Method"/>
+  <img src="https://img.shields.io/badge/Method-Multi--Tool_Visual_Agent_%2B_SFT_%2B_Composite_Reward_%2B_DAPO-teal" alt="Method"/>
   <img src="https://img.shields.io/badge/Framework-ms--swift_%2B_vLLM-orange" alt="Framework"/>
   <img src="https://img.shields.io/badge/License-Apache_2.0-lightgrey" alt="License"/>
 </p>
 
 **DeepEyes-R1** 是一个面向**高分辨率图像细粒度理解与复杂退化视觉推理**的多模态 Agentic Reinforcement Learning（强化学习）开源项目。
 
-当人类看一张 4K/8K 超高清街景图、密密麻麻的论文图表、倒置的路牌或光线昏暗的监控画面时，不会只扫一眼就盲猜，而是会**把倒着的图先转正、把暗处调亮、再凑近放大关键细节**。本项目基于 `Qwen2.5-VL-7B-Instruct` 与 [DeepEyes](https://arxiv.org/abs/2505.14362)（ICLR 2026）“Thinking with Images（以图思考）”范式，通过**有状态多工具视觉工具箱、难例提纯与零泄漏多阶段数据工程、连续复合过程奖励以及 Multi-Turn DAPO 优化**，教会多模态大模型像人类一样按需调用多种视觉工具、在多轮“思考 → 调工具看新图 → 推理作答”的闭环中精准定位视觉证据并抑制幻觉。
+当人类看一张 4K/8K 超高清街景图、密密麻麻的论文图表、倒置的路牌或光线昏暗的监控画面时，不会只扫一眼就盲猜，而是会**把倒着的图先转正、把暗处调亮、再凑近放大关键细节**。本项目基于 `Qwen2.5-VL-7B-Instruct` 与 [DeepEyes](https://arxiv.org/abs/2505.14362)（ICLR 2026）“Thinking with Images（以图思考）”范式，通过**多视觉工具扩展、难例提纯与零泄漏多阶段数据工程、连续复合过程奖励以及 Multi-Turn DAPO 优化**，教会多模态大模型像人类一样按需调用多种视觉工具、在多轮“思考 → 调工具看新图 → 推理作答”的闭环中精准定位视觉证据并抑制幻觉。
 
 ---
 
@@ -38,7 +38,7 @@
 
 ## 二、核心贡献（Core Contributions）
 
-1. **有状态 2-Hop 多工具视觉执行器（Stateful Multi-Tool Environment）**：将单一局部裁剪扩展为 **`image_zoom_in_tool`（放大）、`rotate_image`（旋转）、`enhance_crop`（提亮/CLAHE 去雾/锐化）** 三工具体系（纯 PIL/OpenCV，CPU 毫秒级执行、零显存占用），并维护单题生命周期内的动态画布与坐标映射，像素级支持“先旋转/增强 → 再局部放大”的二跳接力。
+1. **多视觉工具扩展与多工具协同（Multi-Tool Visual Suite）**：在原版 DeepEyes 仅支持单一局部裁剪（`image_zoom_in_tool`）的基础上，新增 **图像旋转校正（`rotate_image`）** 与 **多模式画质增强（`enhance_crop`，支持暗光提亮 `brighten`、低对比度去雾 `clahe` 与模糊锐化 `sharpen`）** 两类工具（纯 PIL/OpenCV，CPU 毫秒级执行、零显存占用），并支持“先旋转/增强 → 再局部放大”的多工具自由串联。
 2. **难例提纯与零泄漏多阶段数据构造流水线（Data Curation & Multi-Stage Synthesis）**：围绕 47k 母池设计了三层 UID 防泄漏隔离机制、基座 `pass@4` 难例提纯、拒绝采样构造 7 类多工具+自纠错 Cold-Start SFT 轨迹，以及含 15% 均衡旋转/无损退化分片的多工具 RL 语料，同时构建严格与训练集互斥的 `HR-OCR-Rot` 与 `LowLight-Blur` 专项基准。
 3. **连续复合过程奖励与分级验证器（Composite Process Reward + Hybrid Verifier）**：针对原版二值工具奖励诱发的“疯狂刷轮数、重复裁剪同一区域、正立图乱旋转”等 Reward Hacking 现象，提出带等效步数 $k_{\text{eff}}$ 衰减、裁剪几何与工具匹配过程分、以及滥用硬惩罚 $P_{\text{invalid}}$ 的连续复合奖励；配合本地 CPU 规则/`math_verify` + 远端纯文本 Judge 兜底的分级验证器，摆脱对 8 卡本地 72B 裁判模型的依赖。
 4. **Multi-Turn DAPO 多轮强化学习优化**：针对多轮视觉 RL 中 Vanilla GRPO 暴露的后期 `55.0%` 零方差无效组浪费与策略熵坍塌问题，引入 **Clip-Higher + Dynamic Sampling + Token-Level Policy Gradient Loss + Overlong Filtering**，将无效组浪费压降至 **`1.10%`（`-97.5%`）**、组内梯度信号翻倍、策略熵稳控在 `0.1630`，在轻量化 LoRA（`r=32`，冻结 ViT/Aligner）条件下即可在 `HR-Bench 4K`、`HR-Bench 8K`、`HR-OCR-Rot`、`LowLight-Blur` 等基准上追平乃至超越 32×H100 全参官方 `DeepEyes-7B`。
@@ -57,7 +57,7 @@ flowchart TD
 
     Base --> Exp1["对照线 A · Exp-1<br/>零冷启动 GRPO (单工具 + 原版二值奖)<br/>暴露小批零冷启动工具调用坍塌与格式学习缓慢"]
 
-    Base --> Exp2["主线 Step 1 · Exp-2<br/>4,680 条多工具+自纠错 LoRA SFT → Merge LoRA<br/>打通三工具语法、2-Hop 协同与 99.7% 格式合规"]
+    Base --> Exp2["主线 Step 1 · Exp-2<br/>4,680 条多工具+自纠错 LoRA SFT → Merge LoRA<br/>打通三工具调用、多工具串联与 99.7% 格式合规"]
 
     Exp2 --> Exp3["消融 1 · Exp-3<br/>+ 原版二值条件奖励 Vanilla GRPO<br/>暴露刷轮膨胀 (2.20轮)、4K重复裁剪 (49.4%) 与误旋转"]
 
@@ -66,17 +66,44 @@ flowchart TD
     Exp2 --> Exp5["最终模型 · Exp-5 (DeepEyes-R1)<br/>+ 同复合奖励 + Multi-Turn DAPO<br/>zero_std 压至 1.1%，全部 5 个基准相对 Exp-4 全面提升"]
 ```
 
-### 3.2 有状态 2-Hop 多工具视觉工具箱（[visual_tools.py](src/tools/visual_tools.py)）
+### 3.2 多视觉工具扩展与使用方式（[visual_tools.py](src/tools/visual_tools.py)）
 
-在多轮对话中，如果工具是**无状态**的（每次裁剪都回到最初原图），模型在把倒置图像旋转摆正后报出的新坐标会完全错位。我们设计的 `VisualToolExecutor` 在每道题的交互周期内维护动态画布状态：
-- **`active_image`**：当前最新高清原图（初始为原图；执行 `rotate_image` 或全图 `enhance_crop` 后实时更新）；
-- **`active_input_width / height`**：模型当前看到的缩放后坐标系尺寸；
-- **`cumulative_rotation_deg`**：累计顺时针旋转角度（支持多次旋转纠偏累加校验）。
+原版 DeepEyes 只提供单一的局部裁剪放大工具 `image_zoom_in_tool`，无法应对图像倒置、侧躺、暗光或模糊等真实干扰。我们在其基础上扩展了 **`rotate_image`** 与 **`enhance_crop`** 两类新工具，组成三类正交的轻量视觉工具集（全部基于纯 PIL / OpenCV 在 CPU 毫秒级执行，不占用额外 GPU 显存）：
 
-模型可执行三类纯 CPU 毫秒级视觉操作：
-1. `image_zoom_in_tool(bbox_2d)`：将模型预测坐标像素级回映射到当前 `active_image` 高清原图并裁剪放大；
-2. `rotate_image(angle ∈ {90, 180, 270})`：顺时针旋转当前画布并同步刷新坐标系，支持紧接着 `zoom_in` 完成 **Rotate → Zoom** 有状态二跳（单元测试像素对齐 `IoU = 1.0`）；
-3. `enhance_crop(mode ∈ {brighten, clahe, sharpen}, bbox_2d?)`：支持**带框局部增强放大一步到位**，也支持**全图增强更新画布 → 二跳放大**。
+| 工具名称 | 来源 | 调用参数 | 适用场景与底层实现 |
+| :--- | :---: | :--- | :--- |
+| **`image_zoom_in_tool`** | 继承自 DeepEyes<br>（修复高分坐标回映射） | `bbox_2d: [x1, y1, x2, y2]`<br>`label: str`（可选） | **高分辨率小目标放大**：将模型在缩放视角下输出的坐标像素级回映射到原生 4K/8K 高清图上裁剪放大，看清远处路牌、微小物体与图表细字 |
+| **`rotate_image`** | **新增工具** | `angle ∈ {90, 180, 270}` | **旋转/倒置图像校正**：按顺时针旋转整图（90° / 180° / 270°），摆正侧躺或倒置的街景、文档与科研图表，支持多轮旋转累加纠偏 |
+| **`enhance_crop`** | **新增工具** | `mode ∈ {"brighten", "clahe", "sharpen"}`<br>`bbox_2d: [x1, y1, x2, y2]`（可选） | **退化画质恢复（支持局部/全图双模式）**：<br>• `brighten`：分位归一化 + Gamma 提亮，恢复暗光/逆光细节<br>• `clahe`：LAB 空间 L 通道自适应对比度拉伸 + CLAHE 与色度恢复，去除起雾/泛白<br>• `sharpen`：高斯反锐化掩模 + 对比度增强，强化模糊文字与边缘<br>传入 `bbox_2d` 时一步完成“局部裁剪 + 增强”；省略 `bbox_2d` 时对整图增强 |
+
+#### 工具如何调用？（交互协议与典型使用示例）
+
+模型通过统一的结构化标签 `<think>...</think>` 与 `<tool_call>{JSON}</tool_call>` 发起调用，环境执行图像处理后通过 `<tool_response><image></tool_response>` 将新图回传给模型继续观察，直至输出最终 `<answer>...</answer>`：
+
+**示例 1：退化图像一步局部增强（裁剪 + 去雾/提亮/锐化）**
+```xml
+<think>远处招牌区域灰暗且对比度很低，文字难以辨认。我先裁剪该区域并用 CLAHE 模式增强局部对比度。</think>
+<tool_call>
+{"name": "enhance_crop", "arguments": {"bbox_2d": [1280, 640, 1520, 790], "mode": "clahe"}}
+</tool_call>
+```
+
+**示例 2：多工具串联使用（先旋转摆正 → 再局部放大读小字）**
+```xml
+<!-- 第 1 轮：先调用 rotate_image 把倒置 180° 的图像转正 -->
+<think>图像上下倒置导致图表与路牌文字难以准确读取，先顺时针旋转 180 度将其摆正。</think>
+<tool_call>
+{"name": "rotate_image", "arguments": {"angle": 180}}
+</tool_call>
+
+<!-- 第 2 轮：直接基于摆正后的新图坐标调用 image_zoom_in_tool 放大细节 -->
+<think>图像已经摆正，但远处的限速标志依然较小，进一步放大标志区域确认具体数字。</think>
+<tool_call>
+{"name": "image_zoom_in_tool", "arguments": {"bbox_2d": [520, 302, 544, 326], "label": "speed limit sign"}}
+</tool_call>
+```
+
+> *工程细节：工具执行器在单题多轮对话中会自动跟踪最新画布与坐标系——执行 `rotate_image` 或全图 `enhance_crop` 后，后续 `image_zoom_in_tool` 的 `bbox_2d` 会自动精准映射在摆正/增强后的高清原图上，避免跨轮串联时的坐标错位。*
 
 ---
 
@@ -106,7 +133,7 @@ DeepEyes-Datasets-47k (47,052 条三源母池)
 | **`no_tool_direct` 免调用直答** | 670 | 14.3% | 清晰宏观题直接输出 `<answer>`，防止冷启动染上盲目调工具习惯 |
 | **`enhance_crop` 画质退化增强** | 580 | 12.4% | 无损 PNG 合成 `dark / low_contrast / blur` 退化图，教会精准路由 `brighten / clahe / sharpen` |
 | **`rotate_1hop` 旋转校正一跳** | 400 | 8.5% | `90° / 180° / 270°` 严格 `1:1:1` 均衡旋转样本，激活方向识别与摆正能力 |
-| **`rotate_zoom_2hop` 有状态二跳** | 380 | 8.1% | 示范“先 `rotate_image` 摆正画布 → 再在新坐标系下 `zoom_in` 放大文字”的二跳接力 |
+| **`rotate_zoom_2hop` 旋转+放大串联** | 380 | 8.1% | 示范“先 `rotate_image` 摆正图像 → 再基于新图 `image_zoom_in_tool` 放大文字”的多工具串联 |
 | **`thinklite_math` 数学逻辑推理** | 280 | 6.0% | 保持纯图文逻辑推理格式与能力不退化 |
 
 #### ③ Phase 3：多工具混合 RL 语料（[prepare_phase3_multitool_rl_data.py](scripts/data/prepare_phase3_multitool_rl_data.py)）
@@ -218,7 +245,7 @@ DeepEyes-R1/
 │   └── ms_swift_qwen25vl_vllm085.patch
 ├── assets/                                # 训练动态曲线、基准消融图与真实 Case Study 像素回放图
 ├── src/
-│   ├── tools/visual_tools.py              # 有状态三工具执行器（zoom_in / rotate_image / enhance_crop, 2-hop）
+│   ├── tools/visual_tools.py              # 多视觉工具执行器（zoom_in / rotate_image / enhance_crop）
 │   ├── verifiers/hybrid_verifier.py       # 分级 Hybrid Verifier（CPU 规则 + math_verify / 远端 Judge 兜底）
 │   ├── plugins/
 │   │   ├── deepeyes_baseline_plugin.py    # Exp-1 单工具 Baseline ms-swift 插件
