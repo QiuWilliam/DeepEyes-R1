@@ -1,112 +1,209 @@
-# DeepEyes-R1: Incentivizing Multi-Tool "Thinking with Images" on 4×RTX A6000
+# DeepEyes-R1: Multi-Tool "Thinking with Images" via Cold-Start SFT and Multi-Turn DAPO
 
 <p align="center">
   <img src="https://img.shields.io/badge/Base_Model-Qwen2.5--VL--7B--Instruct-blue" alt="Base Model"/>
-  <img src="https://img.shields.io/badge/Hardware-4%C3%97RTX_A6000_(LoRA_r32)-green" alt="Hardware"/>
-  <img src="https://img.shields.io/badge/Post--Training-Cold--Start_SFT_%2B_Composite_Reward_%2B_Multi--Turn_DAPO-teal" alt="Post-Training"/>
-  <img src="https://img.shields.io/badge/Framework-ms--swift_%2B_vLLM_0.8.5-orange" alt="Framework"/>
+  <img src="https://img.shields.io/badge/Task-High--Res_%26_Degraded_Visual_Reasoning-purple" alt="Task"/>
+  <img src="https://img.shields.io/badge/Method-Stateful_Multi--Tool_%2B_SFT_%2B_Composite_Reward_%2B_DAPO-teal" alt="Method"/>
+  <img src="https://img.shields.io/badge/Framework-ms--swift_%2B_vLLM-orange" alt="Framework"/>
   <img src="https://img.shields.io/badge/License-Apache_2.0-lightgrey" alt="License"/>
 </p>
 
-> **DeepEyes-R1** 是以 **DeepEyes**（ICLR 2026, *Incentivizing "Thinking with Images" via Reinforcement Learning*）为基线、面向中等算力（**4 × RTX A6000 48GB**）打造的完整多模态 Agentic Post-Training 开源工程，覆盖 **难例数据工程 → 有状态多工具执行器 → 自纠错 Cold-Start SFT → 连续复合过程奖励 → Multi-Turn DAPO → 全 5 榜自动化评测与深度诊断** 的端到端闭环。
+**DeepEyes-R1** 是一个面向**高分辨率图像细粒度理解与复杂退化视觉推理**的多模态 Agentic Reinforcement Learning（强化学习）开源项目。
+
+当人类看一张 4K/8K 超高清街景图、密密麻麻的论文图表、倒置的路牌或光线昏暗的监控画面时，不会只扫一眼就盲猜，而是会**把倒着的图先转正、把暗处调亮、再凑近放大关键细节**。本项目基于 `Qwen2.5-VL-7B-Instruct` 与 [DeepEyes](https://arxiv.org/abs/2505.14362)（ICLR 2026）“Thinking with Images（以图思考）”范式，通过**有状态多工具视觉工具箱、难例提纯与零泄漏多阶段数据工程、连续复合过程奖励以及 Multi-Turn DAPO 优化**，教会多模态大模型像人类一样按需调用多种视觉工具、在多轮“思考 → 调工具看新图 → 推理作答”的闭环中精准定位视觉证据并抑制幻觉。
 
 ---
 
-## 核心成果速览（Highlights）
+## 一、任务背景与评测基准（What Task & Benchmarks）
 
-- **4×A6000 LoRA 全面超越 32×H100 全参官方基线**：严格从原始基座 `Qwen2.5-VL-7B-Instruct` 起步（LoRA `r=32 / α=64`，冻结 ViT/Aligner），最终模型 **`Exp-5`（Multi-Turn DAPO）** 在原论文三大高分辨率基准均分达到 **`77.36%`**（vs 官方 `DeepEyes-7B` `76.79%`，**`+0.57%`**），在全 5 榜 **2,331 题** 宏平均达到 **`77.20%`**（vs 官方 `76.79%`，**`+0.41%`**；vs 基座裸考 `72.04%`，**`+5.16%`**）。
-- **有状态 2-Hop 多工具视觉工具箱（纯 CPU 毫秒级、零显存）**：将单一 `zoom_in` 扩展为 **`image_zoom_in_tool` / `rotate_image` / `enhance_crop`** 三工具，支持 `rotate → zoom` 与全图 `enhance → zoom` 动态画布坐标回映射（二跳裁剪单测 `IoU = 1.0`），在旋转 OCR（`HR-OCR-Rot 77.67%`）与暗光/模糊退化（`LowLight-Blur 76.25%`）专项榜均居全场第一。
-- **连续复合过程奖励彻底根治 Reward Hacking**：针对原版二值奖励引发的“刷轮膨胀 + 重复裁剪 + 误旋转”病灶，引入步数指数衰减（含等效步数 $k_{\text{eff}}$ 保护合理二跳）、过程质量验证与滥用硬惩罚 $P_{\text{invalid}}$，将 5 榜平均调用压降至 **`1.07` 轮**（较二值 RL **`-51.4%`**）、`HR-4K` 重复裁剪率从 **`49.38% → 0.50%`**、正立图误旋转 **`30 → 0` 次**、$V^*$ 首轮定位 `IoU` 提升 **`5.7×`**（`0.0799 → 0.4528`）、多轮漂移率 **`0.0%`**。
-- **Multi-Turn DAPO 纯算法消融实现 5/5 全榜正增益**：保持奖励函数、起点与数据与 Vanilla GRPO（`Exp-4`）**100% 一致**，仅升级 DAPO（Clip-Higher + Dynamic Sampling + Token-Level Loss + Overlong Filter），将无效零方差组浪费率 `frac_reward_zero_std` 从 **`43.3%`（后期 `55.0%`）骤降至 `1.10%`（`-97.5%`）**、后期组内有效标准差翻倍（`0.304 → 0.660`）、稳控策略熵（`0.1630` vs `0.1416`），在全部 5 个评测基准上实现无一退化提升。
-- **分级 Hybrid Verifier 省去 8 卡 72B 本地裁判**：Tier-1 本地 CPU 规则 / `math_verify` 符号校验 + Tier-2 异步纯文本 Judge API 兜底，让 4 卡训练零额外裁判显存开销。
+### 1. 我们解决什么问题？
+
+传统多模态大模型（MLLM）在面对真实高分辨率或退化图像时存在两大瓶颈：
+1. **全局缩放丢失关键细节**：将 4K / 8K 图像直接压缩进有限视觉 Token 后，远处路牌文字、图表图例数字或微小目标往往被压缩到仅剩几个像素，模型只能依赖语言先验“硬猜”，产生视觉幻觉。
+2. **单一裁剪工具无法应对真实干扰**：现有视觉工具 Agent（如原版 DeepEyes）仅支持单一局部裁剪（`zoom_in`），遇到**图像旋转/倒置**、**暗光过暗**、**低对比度起雾**或**画面模糊**时，单纯放大并不能让目标变得可读。
+
+### 2. 评测基准一览（Evaluated Benchmarks）
+
+为了全面检验模型在**超高分辨率细节搜索、跨目标空间推理、图像方向校正与画质退化恢复**四大维度的真实能力，我们在以下 5 个公开与专项视觉基准上采用完全统一的评测协议（`max_pixels = 16384×28×28`、`temperature = 0`、`max_turns = 5`）进行测试：
+
+| 评测基准 | 题目数 | 来源与任务内容 | 核心考察能力 |
+| :--- | :---: | :--- | :--- |
+| **[V\* Bench](https://huggingface.co/datasets/craigwu/vstar_bench)** | 191 | 公开高分细粒度视觉搜索基准，包含 `direct_attributes`（细小物体属性）与 `relative_position`（目标相对空间位置），附带 COCO 真值目标框 | 极小目标的精准视觉检索与定位精度（额外统计首轮/最大裁剪框 `IoU` 与多轮定位漂移率） |
+| **[HR-Bench 4K](https://huggingface.co/datasets/DreamMr/HR-Bench)** | 800 | 公开 4K 超高分辨率视觉问答基准，涵盖 `single`（单目标细节识别，400 题）与 `cross`（跨目标关系推理，400 题） | 4K 分辨率下的局部细节放大与多目标综合判断 |
+| **[HR-Bench 8K](https://huggingface.co/datasets/DreamMr/HR-Bench)** | 800 | 公开 8K 极限分辨率视觉问答基准（`single` 400 题 + `cross` 400 题） | 8K 极限画面下的坐标回映射精度与长距离视觉搜索 |
+| **`HR-OCR-Rot`**（自建专项） | 300 | 旋转文字与科研图表问答基准，顺时针旋转 `90° / 180° / 270°` 严格各 100 题（150 题留出 ArxivQA 图表 + 150 题方向无歧义 `HR-Bench 4K` 文本/属性题） | 精确判断图像朝向、调用 `rotate_image` 摆正，并衔接 `zoom_in` 完成二跳细读 |
+| **`LowLight-Blur`**（自建专项） | 240 | 光度与清晰度退化视觉问答基准，`dark`（暗光）/ `low_contrast`（低对比起雾）/ `blur`（模糊）各 80 题，无损 PNG 保存（115 题 `V*` 保留真值框 + 125 题互斥 `HR-Bench 4K`） | 自动诊断画质退化类型，精准路由 `enhance_crop`（`brighten / clahe / sharpen`）恢复细节 |
 
 ---
 
-## 整体技术架构与实验路线
+## 二、核心贡献（Core Contributions）
+
+1. **有状态 2-Hop 多工具视觉执行器（Stateful Multi-Tool Environment）**：将单一局部裁剪扩展为 **`image_zoom_in_tool`（放大）、`rotate_image`（旋转）、`enhance_crop`（提亮/CLAHE 去雾/锐化）** 三工具体系（纯 PIL/OpenCV，CPU 毫秒级执行、零显存占用），并维护单题生命周期内的动态画布与坐标映射，像素级支持“先旋转/增强 → 再局部放大”的二跳接力。
+2. **难例提纯与零泄漏多阶段数据构造流水线（Data Curation & Multi-Stage Synthesis）**：围绕 47k 母池设计了三层 UID 防泄漏隔离机制、基座 `pass@4` 难例提纯、拒绝采样构造 7 类多工具+自纠错 Cold-Start SFT 轨迹，以及含 15% 均衡旋转/无损退化分片的多工具 RL 语料，同时构建严格与训练集互斥的 `HR-OCR-Rot` 与 `LowLight-Blur` 专项基准。
+3. **连续复合过程奖励与分级验证器（Composite Process Reward + Hybrid Verifier）**：针对原版二值工具奖励诱发的“疯狂刷轮数、重复裁剪同一区域、正立图乱旋转”等 Reward Hacking 现象，提出带等效步数 $k_{\text{eff}}$ 衰减、裁剪几何与工具匹配过程分、以及滥用硬惩罚 $P_{\text{invalid}}$ 的连续复合奖励；配合本地 CPU 规则/`math_verify` + 远端纯文本 Judge 兜底的分级验证器，摆脱对 8 卡本地 72B 裁判模型的依赖。
+4. **Multi-Turn DAPO 多轮强化学习优化**：针对多轮视觉 RL 中 Vanilla GRPO 暴露的后期 `55.0%` 零方差无效组浪费与策略熵坍塌问题，引入 **Clip-Higher + Dynamic Sampling + Token-Level Policy Gradient Loss + Overlong Filtering**，将无效组浪费压降至 **`1.10%`（`-97.5%`）**、组内梯度信号翻倍、策略熵稳控在 `0.1630`，在轻量化 LoRA（`r=32`，冻结 ViT/Aligner）条件下即可在 `HR-Bench 4K`、`HR-Bench 8K`、`HR-OCR-Rot`、`LowLight-Blur` 等基准上追平乃至超越 32×H100 全参官方 `DeepEyes-7B`。
+
+---
+
+## 三、方法与系统设计（Method）
+
+### 3.1 整体实验演进路线
+
+所有实验严格从同一原始基座 **`Qwen2.5-VL-7B-Instruct`** 出发，以单变量递进消融的方式逐层验证每个模块的有效性（SFT 与 RL 两阶段衔接严格执行“先 Merge SFT LoRA → 再挂载新 LoRA”规范，避免梯度干扰）：
 
 ```mermaid
 flowchart TD
     Base["统一原始基座: Qwen2.5-VL-7B-Instruct"]
 
-    Base --> Exp1["对照线 A · Exp-1<br/>4×A6000 零冷启动 GRPO (单工具 + 原版二值奖)<br/>5榜均分 68.49% · 实证暴露小算力零冷启动失效"]
+    Base --> Exp1["对照线 A · Exp-1<br/>零冷启动 GRPO (单工具 + 原版二值奖)<br/>暴露小批零冷启动工具调用坍塌与格式学习缓慢"]
 
-    Base --> Exp2["主线 B Step 1 · Exp-2<br/>4,680 条多工具+自纠错 LoRA SFT → Merge LoRA<br/>5榜均分 76.39% (+7.90%) · 激活三工具与 99.7% 格式"]
+    Base --> Exp2["主线 Step 1 · Exp-2<br/>4,680 条多工具+自纠错 LoRA SFT → Merge LoRA<br/>打通三工具语法、2-Hop 协同与 99.7% 格式合规"]
 
-    Exp2 --> Exp3["消融 1 · Exp-3<br/>+ 原版二值奖励 Vanilla GRPO<br/>5榜均分 75.98% · 暴露刷轮 2.20 轮 & 4K 重复裁 49.4%"]
+    Exp2 --> Exp3["消融 1 · Exp-3<br/>+ 原版二值条件奖励 Vanilla GRPO<br/>暴露刷轮膨胀 (2.20轮)、4K重复裁剪 (49.4%) 与误旋转"]
 
-    Exp2 --> Exp4["消融 2 · Exp-4<br/>+ 连续复合过程奖励 Vanilla GRPO<br/>5榜均分 76.57% · 根治 Hacking，暴露 55% zero_std & 熵坍塌"]
+    Exp2 --> Exp4["消融 2 · Exp-4<br/>+ 连续复合过程奖励 Vanilla GRPO<br/>彻底根治 Hacking，暴露后期 55% zero_std 与熵坍塌"]
 
-    Exp2 --> Exp5["最终模型 · Exp-5 (DeepEyes-R1)<br/>+ 同复合奖励 + Multi-Turn DAPO<br/>三榜 77.36% / 五榜 77.20% · 全面超越 32×H100 官方 (76.79%)"]
+    Exp2 --> Exp5["最终模型 · Exp-5 (DeepEyes-R1)<br/>+ 同复合奖励 + Multi-Turn DAPO<br/>zero_std 压至 1.1%，全部 5 个基准相对 Exp-4 全面提升"]
 ```
 
-### 四维核心改进方法
+### 3.2 有状态 2-Hop 多工具视觉工具箱（[visual_tools.py](src/tools/visual_tools.py)）
 
-1. **有状态 2-Hop 多工具执行器（[visual_tools.py](src/tools/visual_tools.py)）**
-   - 维护单题生命周期内的动态画布状态 `active_image`、`active_input_width/height` 与 `cumulative_rotation_deg`，使全图 `rotate_image(90/180/270)` 或全图 `enhance_crop(brighten/clahe/sharpen)` 后的后续 `image_zoom_in_tool(bbox_2d)` 像素级回映射到旋转/增强后的高清原图。
-2. **难例提纯与零泄漏分阶段数据工程（[scripts/data/](scripts/data/)）**
-   - 从 `DeepEyes-Datasets-47k`（`vstar` 47% / `chart` 30% / `thinklite_eureka` 23%）出发，先留出 `150` 条 ArxivQA 进入评测黑名单，再通过基座 `pass@4` 剔除 83% 裸考全对水题提纯 **`10k` RL 训练集 + `360` 验证集**（Phase 3 混入 15% 均衡旋转 `840` + 无损 PNG 退化 `660`）；从严格互斥的干净池中拒绝采样构造 **`4,680` 条 7 类多工具+自纠错+免调用 SFT 轨迹**（所有阶段自动校验 `overlap = 0`）。
-3. **连续复合过程奖励（[deepeyes_multitool_plugin.py](src/plugins/deepeyes_multitool_plugin.py)）**
-   $$R(\tau) = R_{\text{acc}}(\tau) + R_{\text{format}}(\tau) + \mathbb{I}[R_{\text{acc}}(\tau) > 0.5] \cdot \bigl(R_{\text{eff}}(k_{\text{eff}}) + R_{\text{proc}}(\tau)\bigr) - P_{\text{invalid}}(\tau)$$
-   - **步数效率衰减**：$R_{\text{eff}}(k_{\text{eff}}) = 0.50 \cdot \exp(-0.45(k_{\text{eff}} - 1))$，鼓励 1-Shot 精准命中；对“先全图 `rotate`/`enhance` 预处理 + 再 `zoom_in`”的合理二跳以 $k_{\text{eff}} = \max(1, k-1)$ 豁免 1 步衰减，防止误伤多工具串联。
-   - **轻量过程验证 $R_{\text{proc}}$**：裁剪框面积合理性 + 相邻框去重（$\text{IoU} \le 0.50$ 满分）、旋转图精确摆正奖励、退化图精准模式匹配奖励。
-   - **滥用硬惩罚 $P_{\text{invalid}}$**（无论对错照扣，封顶 `-0.80`）：相邻重复裁（`IoU > 0.75`, `-0.35`）、正立图误旋转（`-0.40`）、旋错角度（`-0.35`）、非法 JSON / 越界（`-0.25`）、极小噪点框 / 正立图误增强 / 撞满 4 轮无答案（`-0.15`）。
-4. **Multi-Turn DAPO 优化（[train_exp5_dapo.sh](scripts/train/train_exp5_dapo.sh)）**
-   - **Clip-Higher**（`--epsilon 0.2 --epsilon_high 0.28 --num_iterations 2`）：放宽低概率探索 token 上升空间并经多迭代更新切实触发，稳控策略熵。
-   - **Dynamic Sampling**（`--dynamic_sample true --max_resample_times 3`）：动态丢弃并重采 $\text{std}(R)=0$ 无效组，消除 4 卡算力空转。
-   - **Token-Level Policy Gradient Loss**（`--loss_type dapo`）+ **Observation Mask**：消除单轮与多轮轨迹的长度偏置。
-   - **Overlong Filtering**（`--overlong_filter true`）：屏蔽超长硬截断轨迹，防止截断噪声毒化策略梯度。
+在多轮对话中，如果工具是**无状态**的（每次裁剪都回到最初原图），模型在把倒置图像旋转摆正后报出的新坐标会完全错位。我们设计的 `VisualToolExecutor` 在每道题的交互周期内维护动态画布状态：
+- **`active_image`**：当前最新高清原图（初始为原图；执行 `rotate_image` 或全图 `enhance_crop` 后实时更新）；
+- **`active_input_width / height`**：模型当前看到的缩放后坐标系尺寸；
+- **`cumulative_rotation_deg`**：累计顺时针旋转角度（支持多次旋转纠偏累加校验）。
+
+模型可执行三类纯 CPU 毫秒级视觉操作：
+1. `image_zoom_in_tool(bbox_2d)`：将模型预测坐标像素级回映射到当前 `active_image` 高清原图并裁剪放大；
+2. `rotate_image(angle ∈ {90, 180, 270})`：顺时针旋转当前画布并同步刷新坐标系，支持紧接着 `zoom_in` 完成 **Rotate → Zoom** 有状态二跳（单元测试像素对齐 `IoU = 1.0`）；
+3. `enhance_crop(mode ∈ {brighten, clahe, sharpen}, bbox_2d?)`：支持**带框局部增强放大一步到位**，也支持**全图增强更新画布 → 二跳放大**。
 
 ---
 
-## 主实验结果与全流程消融
+### 3.3 数据工程与零泄漏多阶段构造流水线（[scripts/data/](scripts/data/)）
 
-> **统一公平评测协议**：所有模型均在同一本地评测引擎（`max_pixels = 16384×28×28`, `temperature = 0`, `max_turns = 5`, 完整 5 榜 **2,331 题**）下评测。全部 RL 实验统一报告精确对齐的 **`250-step` 终点权重**（零测试集挑点）；SFT 报告验证集最低 `eval_loss` 节点（`ckpt-240`）。*（注：`Exp-5` 在独立验证集 Step 200 即提前 50 步达峰 `eval_reward = 0.8733`，该节点三榜均分 `77.59%`、五榜 `77.05%`。）*
+高质量、无泄漏、难易度匹配的数据工程是本项目的核心基石之一。全部训练数据均源自 [DeepEyes-Datasets-47k](https://huggingface.co/datasets/ChenShawn/DeepEyes-Datasets-47k)（共 `47,052` 条，含三源互补数据：**`vstar` 自然细节感知 `22,362` 条** + **`chart` ArxivQA 科研图表 `13,659` 条** + **`thinklite_eureka` 多模态数学逻辑推理 `11,031` 条**，后者禁用视觉工具以防止推理退化），经过严格的**四步流水线**构建：
 
-| 模型 / 实验组 | $V^*$ (191) | HR-4K (800) | HR-8K (800) | **三榜均分** | HR-OCR-Rot (300) | LowLight-Blur (240) | **五榜宏平均** | 平均调用 | 4K 重复裁 | 正立误旋 | $V^*$ 首轮 IoU |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `Qwen2.5-VL-7B` (Base Direct) | 76.96 | 73.00 | 70.75 | 73.57 | 73.67 | 65.83 | 72.04 | 0.00 | 0.00% | 0 | — |
-| 官方 `DeepEyes-7B` (32×H100 Full) | **85.86** | 73.25 | 71.25 | 76.79 | 77.33 | **76.25** | 76.79 | 1.00 | 0.38% | 0 | **0.4669** |
-| `Exp-1`: 4×A6000 零冷启动 Baseline GRPO | 71.73 | 69.12 | 65.00 | 68.62 | 75.33 | 61.25 | 68.49 | 0.42 | 0.25% | 0 | 0.3595 |
-| `Exp-2`: 4×A6000 多工具+自纠错 SFT | 83.25 | **75.00** | 71.88 | 76.71 | 76.00 | 75.83 | 76.39 | 1.32 | 6.38% | 8 | 0.0799 |
-| `Exp-3`: SFT + 原版二值奖励 GRPO | **85.86** | 72.25 | 70.62 | 76.24 | 75.33 | 75.83 | 75.98 | 2.20 | 49.38% | 30 | 0.0895 |
-| `Exp-4`: SFT + 复合过程奖励 GRPO | 84.82 | 74.12 | 71.50 | 76.81 | 77.00 | 75.42 | 76.57 | 1.15 | 1.38% | 0 | 0.4237 |
-| **`Exp-5`: + Multi-Turn DAPO (Ours)** | 85.34 | 74.75 | **72.00** | **77.36** | **77.67** | **76.25** | **77.20** | **1.07** | **0.50%** | **0** | 0.4528 |
+```text
+DeepEyes-Datasets-47k (47,052 条三源母池)
+ ├──► [隔离层 1] 留出 150 条 ArxivQA 锁入 eval_reserved_uids.json ──► 构建 HR-OCR-Rot / LowLight-Blur 专项基准
+ ├──► [隔离层 2] 清洗去重 (21.5k) → 基座离线 pass@4 难例提纯 ──► 10,000 条 RL 语料 + 300/360 验证集 (锁入 RL 黑名单)
+ └──► [隔离层 3] 仅从完全剩余干净池拒绝采样 + 多工具合成 ──► 4,680 条 Cold-Start SFT (校验 overlap == 0)
+```
 
-### 1. 全流程消融递进与精度-效率帕累托前沿
+#### ① Phase 1：两阶段 `pass@4` 难例提纯（[prepare_rl_data.py](scripts/data/prepare_rl_data.py)）
+直接用全量 47k 做中等算力 RL 会把大量算力浪费在基座裸考就能 100% 答对的简单题上（导致组内奖励方差为 0）。我们设计两阶段过滤：
+- **Stage 1（规则清洗与分层限频）**：去除重复样本、过小无效图，并对同题/同图出现频次封顶，分层初筛 `21,500` 条候选；
+- **Stage 2（基座离线 `pass@4` 难度重分布）**：使用原始 `Qwen2.5-VL-7B-Instruct` 对候选集做 4 次采样评判，**剔除 83% 裸考 `4/4` 全对的水题**，将最具 RL 梯度价值的中等难度边界题（`pass 1~3`）占比从 **`26.2%` 提纯至 `55.7%`**、`pass 4` 压低至 `7.9%`，按原论文 `47% : 30% : 23%` 配比导出 **`10,000` 条高信息密度 RL 语料**（`vstar 4,700` / `chart 3,000` / `thinklite_eureka 2,300`）与 `300` 条独立验证集。
+
+#### ② Phase 2：拒绝采样与 7 类多工具+自纠错 Cold-Start SFT（[generate_phase2_sft_data.py](scripts/data/generate_phase2_sft_data.py)）
+仅从**剔除 RL 10k、Val 与 Eval 预留 UID 后**的完全互斥干净池中，通过教师采样 + **拒绝采样（仅保留标签格式严格闭合且最终答对的轨迹）** 构造 **`4,680` 条** SFT 轨迹（`4,479` 训练 + `201` 验证），覆盖 7 种互补交互模式，并通过 `assistant-only loss mask` 质检确保环境返回的图像 token 不参与交叉熵计算：
+
+| SFT 轨迹类别 | 样本量 | 占比 | 构造方式与核心作用 |
+| :--- | :---: | :---: | :--- |
+| **`zoom_in` 单步精准放大** | 1,650 | 35.3% | 常规高分细节题的 1-Shot 精准裁剪与读取 |
+| **`self_correction` 两轮自纠错** | 720 | 15.4% | 显式注入“第 1 轮框偏 → 观察子图反思无目标 → 第 2 轮调整重框答对”轨迹，前置注入纠错与抗定位漂移先验 |
+| **`no_tool_direct` 免调用直答** | 670 | 14.3% | 清晰宏观题直接输出 `<answer>`，防止冷启动染上盲目调工具习惯 |
+| **`enhance_crop` 画质退化增强** | 580 | 12.4% | 无损 PNG 合成 `dark / low_contrast / blur` 退化图，教会精准路由 `brighten / clahe / sharpen` |
+| **`rotate_1hop` 旋转校正一跳** | 400 | 8.5% | `90° / 180° / 270°` 严格 `1:1:1` 均衡旋转样本，激活方向识别与摆正能力 |
+| **`rotate_zoom_2hop` 有状态二跳** | 380 | 8.1% | 示范“先 `rotate_image` 摆正画布 → 再在新坐标系下 `zoom_in` 放大文字”的二跳接力 |
+| **`thinklite_math` 数学逻辑推理** | 280 | 6.0% | 保持纯图文逻辑推理格式与能力不退化 |
+
+#### ③ Phase 3：多工具混合 RL 语料（[prepare_phase3_multitool_rl_data.py](scripts/data/prepare_phase3_multitool_rl_data.py)）
+在提纯 10k 基础上统一对齐三工具 System Prompt，保持 `vstar 4,700 / chart 3,000 / thinklite_eureka 2,300` 三源结构，并按 **`85% 原图 clean (8,500 条) + 15% 多工具专项分片 (1,500 条)`** 混合构建：
+- **`rotated` 均衡旋转分片（`840` 条）**：`90° / 180° / 270°` 各 `280` 条，解决纯 SFT 推理时向 `270°` 模式坍塌的问题；
+- **`degraded` 无损退化分片（`660` 条）**：`dark / low_contrast / blur` 各 `220` 条，以无损 PNG 编码保留暗部动态范围；
+- **独立多工具验证集（`360` 条）**：含 `clean 300 + rotated 30 + degraded 30`，自动校验 `train / val / sft / eval` 两两交集严格为 `0`。
+
+#### ④ 严格零泄漏自建专项评测基准（[build_multitool_eval_suites.py](scripts/data/build_multitool_eval_suites.py)）
+- **`HR-OCR-Rot`（300 题）**：由 `150` 条锁入黑名单的留出 ArxivQA 图表 + `150` 条经正则过滤掉左右/上下方向歧义问法的 `HR-Bench 4K single` 组成，三种旋转角度各 `100` 题；
+- **`LowLight-Blur`（240 题）**：由 `115` 条保留 COCO 真值目标框的 `V* direct_attributes` + `125` 条与 `HR-OCR-Rot` 严格互斥的 `HR-Bench 4K single` 组成，全部无损 PNG 存储。
+
+---
+
+### 3.4 连续复合过程奖励与分级验证器（[deepeyes_multitool_plugin.py](src/plugins/deepeyes_multitool_plugin.py)）
+
+原版 DeepEyes 采用二值条件奖励（只要调过工具且答对即一刀切给满分 `2.0`，不管调 1 次还是 3 次、不管是否重复裁剪或旋错角度），在多工具多轮 RL 中极易诱发刷轮作弊。我们将其升级为连续复合过程奖励：
+
+$$R(\tau) = R_{\text{acc}}(\tau) + R_{\text{format}}(\tau) + \mathbb{I}[R_{\text{acc}}(\tau) > 0.5] \cdot \bigl(R_{\text{eff}}(k_{\text{eff}}) + R_{\text{proc}}(\tau)\bigr) - P_{\text{invalid}}(\tau)$$
+
+- **$R_{\text{acc}}$（分级 Hybrid Verifier，[hybrid_verifier.py](src/verifiers/hybrid_verifier.py)）**：第 1 层在本地 CPU 用归一化正则匹配、多选解析与 `math_verify` 符号等价校验处理大部分确定性题目（零显存、毫秒级）；仅对规则无法判定的开放式语义短语异步调用纯文本 Judge API，彻底省去 8 卡本地 72B 裁判模型。
+- **$R_{\text{eff}}(k_{\text{eff}})$（步数效率衰减 + 等效步数豁免）**：
+  $$R_{\text{eff}}(k_{\text{eff}}) = 0.50 \cdot \exp\bigl(-0.45\,(k_{\text{eff}} - 1)\bigr)$$
+  鼓励 1 步精准命中（`0.50` > 2 步 `0.32` > 3 步 `0.20`）。对于旋转图/暗图上合理的“先全图 `rotate`/`enhance` 预处理 + 再 `zoom_in` 放大”二跳，设等效步数 $k_{\text{eff}} = \max(1, k-1)$ 豁免 1 次必要预处理步数，避免惩罚正当多工具串联。
+- **$R_{\text{proc}}(\tau)$（轻量过程质量验证）**：无需重型 PRM，直接基于工具轨迹几何与元信息计算连续过程分——裁剪框面积合理性与相邻去重分（相邻两框 $\text{IoU} \le 0.50$ 拿满分）、旋转图累计角度精确摆正分、退化图增强模式精准匹配分。
+- **$P_{\text{invalid}}(\tau)$（无论对错一律照扣的滥用硬惩罚，封顶 `-0.80`）**：对相邻重复裁剪（`IoU > 0.75`, `-0.35`）、正立清晰图误旋转（`-0.40`）、旋转图最终角度未摆正（`-0.35`）、JSON 解析失败/越界框（`-0.25`）、极小噪点框/正立图误增强/撞满最大轮次无答案（`-0.15`）直接扣分，彻底封堵 Reward Hacking。
+
+### 3.5 Multi-Turn DAPO 优化策略（[train_exp5_dapo.sh](scripts/train/train_exp5_dapo.sh)）
+
+在保持上述复合奖励函数与数据 100% 不变的前提下，将 Vanilla GRPO 升级为面向多轮视觉 Agent 的 **Multi-Turn DAPO**：
+1. **Clip-Higher（`ε_low = 0.20, ε_high = 0.28`，配 `--num_iterations 2`）**：上下限解耦放宽低概率探索 token（精准坐标、正确旋转角、反思词）的上升空间，并通过多轮内迭代确保 $\pi_\theta \ne \pi_{\text{old}}$ 真正触发非对称裁剪，有效遏制策略熵坍塌；
+2. **Dynamic Sampling（`--dynamic_sample true --max_resample_times 3`）**：动态丢弃并重采组内全对或全错（$\text{std}(R)=0$）的零梯度样本组，大幅提高每步更新的有效梯度信噪比；
+3. **Token-Level Policy Gradient Loss + Observation Mask（`--loss_type dapo`）**：屏蔽环境返回图像 observation tokens 后按 batch 总生成 token 平权聚合，消除单轮短轨迹与多轮长轨迹间的长度偏置；
+4. **Overlong Filtering（`--overlong_filter true`）**：将因撞长度上限被硬截断的轨迹从策略梯度 Loss 中屏蔽，避免误伤正常推理过程。
+
+---
+
+## 四、实验结果与可视化分析（Results & Analysis）
+
+### 4.1 统一评测主表与完整消融
+
+- **实验设置**：全部自主训练实验均从同一原始基座 `Qwen2.5-VL-7B-Instruct` 起步，在 4 × RTX A6000 上采用统一 LoRA（`r=32, α=64`, `all-linear`, 冻结 ViT 与 Aligner）训练；其中 `Exp-1` / `Exp-3` / `Exp-4` / `Exp-5` 严格对齐 **`250-step` 终点权重**，`Exp-2` 取验证集最低 `eval_loss` 节点（`ckpt-240`）。官方 `DeepEyes-7B`（32×H100 全参开源权重）在同一本地评测框架下作为全参上限参考。
+
+| 模型 / 实验组 | V\* Bench<br>(191 题) | HR-Bench 4K<br>(800 题) | HR-Bench 8K<br>(800 题) | HR-OCR-Rot<br>(300 题) | LowLight-Blur<br>(240 题) | 平均调用<br>(轮 ↓) | 4K 重复裁剪<br>(% ↓) | 正立图误旋<br>(次 ↓) | V\* 首轮 IoU<br>(↑) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `Qwen2.5-VL-7B` (直接作答) | 76.96% | 73.00% | 70.75% | 73.67% | 65.83% | 0.00 | 0.00% | 0 | — |
+| `DeepEyes-7B` (官方全参参考) | **85.86%** | 73.25% | 71.25% | 77.33% | **76.25%** | 1.00 | 0.38% | 0 | **0.4669** |
+| `Exp-1`: 零冷启动 Baseline GRPO | 71.73% | 69.12% | 65.00% | 75.33% | 61.25% | 0.42 | 0.25% | 0 | 0.3595 |
+| `Exp-2`: 多工具+自纠错 Cold-Start SFT | 83.25% | **75.00%** | 71.88% | 76.00% | 75.83% | 1.32 | 6.38% | 8 | 0.0799 |
+| `Exp-3`: SFT + 原版二值奖励 GRPO | **85.86%** | 72.25% | 70.62% | 75.33% | 75.83% | 2.20 | 49.38% | 30 | 0.0895 |
+| `Exp-4`: SFT + 连续复合过程奖励 GRPO | 84.82% | 74.12% | 71.50% | 77.00% | 75.42% | 1.15 | 1.38% | 0 | 0.4237 |
+| **`DeepEyes-R1` (`Exp-5`: + Multi-Turn DAPO)** | 85.34% | 74.75% | **72.00%** | **77.67%** | **76.25%** | **1.07** | **0.50%** | **0** | 0.4528 |
+
+**关键结论解读**：
+- **Cold-Start SFT 跨过零冷启动低谷（`Exp-1 → Exp-2`）**：小批零冷启动（`Exp-1`）在全部高分基准上大幅落后于直接作答；引入 4,680 条多工具+自纠错 SFT 后，`V* Bench` 跃升 `+11.52%`、`LowLight-Blur` 跃升 `+14.58%`，一举打通三工具能力与 `99.7%` 格式合规率。
+- **连续复合过程奖励彻底治理 Reward Hacking（`Exp-3 → Exp-4`）**：原版二值奖励（`Exp-3`）诱发平均调用膨胀至 `2.20` 轮、`HR-Bench 4K` 重复裁剪飙升至 `49.38%`、正立图误旋转 `30` 次并拖垮 `HR-Bench 4K/8K`；替换为复合过程奖励后，调用减半至 `1.15` 轮、重复裁剪骤降至 `1.38%`、正立图误旋转清零、`V*` 首轮定位 `IoU` 跃升 **`4.7×`**（`0.0895 → 0.4237`），`HR-Bench 4K` / `8K` / `HR-OCR-Rot` 全面反弹。
+- **Multi-Turn DAPO 纯算法实现 5/5 全面增益（`Exp-4 → Exp-5`）**：在不改动奖励函数的前提下，仅切换 DAPO 即在 `V* Bench`（`+0.52%`）、`HR-Bench 4K`（`+0.63%`）、`HR-Bench 8K`（`+0.50%`）、`HR-OCR-Rot`（`+0.67%`）与 `LowLight-Blur`（`+0.83%`）全部基准上实现无一退化正增益，同时将平均调用压至 `1.07` 轮、重复裁剪压至 `0.50%`、`V*` 多轮定位漂移率归零（`0.0%`），在 `HR-Bench 4K`（`+1.50%`）、`HR-Bench 8K`（`+0.75%`）、`HR-OCR-Rot`（`+0.34%`）上超越官方全参 `DeepEyes-7B` 并在 `LowLight-Blur` 上追平最优。
+
+### 4.2 各基准对比与全流程消融全景
 
 <p align="center">
-  <img src="assets/fig3_full_ablation_progression_and_pareto.png" width="98%" alt="Full Ablation Progression and Pareto Frontier"/>
+  <img src="assets/fig3_full_ablation_progression_and_pareto.png" width="98%" alt="Per-Benchmark Accuracy and Ablation Matrix"/>
 </p>
 
-### 2. RL 训练期核心动态曲线（Reward / Policy Entropy / `zero_std` / Tool Calls）
+### 4.3 多轮强化学习训练动态与优化诊断
+
+- **核心训练动态 4 联图（Reward / Policy Entropy / `frac_reward_zero_std` / 视觉工具调用次数）**：直观展示 `Exp-1` 调用坍塌、`Exp-3` 刷轮失控、`Exp-4` 后期 `55.0%` 零方差浪费与熵滑落，以及 `Exp-5` 凭借 DAPO 将 `zero_std` 压至 `1.10%`、稳控策略熵 `0.1630` 并提前 50 步在验证集达峰（`0.8733@200`）的完整过程。
 
 <p align="center">
   <img src="assets/fig1_rl_training_dynamics_4panel.png" width="98%" alt="RL Training Dynamics 4-Panel"/>
 </p>
 
-### 3. 深度优化诊断与 Reward Hacking 根治证据
+- **机制深度诊断 4 联图（格式合规率 / 组内 `reward_std` 信噪比 / 惩罚项 $P_{\text{invalid}}$ 压灭速度 / 评测期 Hacking 根治）**：
 
 <p align="center">
   <img src="assets/fig2_reward_hacking_and_optimization_diagnostics.png" width="98%" alt="Optimization Diagnostics and Hacking Eradication"/>
 </p>
 
-### 4. 定性 Case Study：Cold-Start SFT vs Multi-Turn DAPO
+### 4.4 真实推理轨迹对比（Cold-Start SFT vs DeepEyes-R1）
 
-- **打破 SFT 合成自纠错仪式 → 1-Shot 精准定位、根治 Grounding Drift 与重复裁剪**（Cases 1–4）：
+以下真实推理像素回放直观展示了模型如何通过调用放大、旋转与增强工具定位肉眼难辨的细节，以及强化学习如何打破纯 SFT 的机械试探、根治定位漂移与旋转坍塌：
+
+- **高分辨率细节定位、定位漂移修复与重复裁剪消除（`V* Bench` / `HR-Bench 4K & 8K`）**：
 
 <p align="center">
   <img src="assets/fig5_cases_zoom_grounding.jpg" width="98%" alt="Zoom and Grounding Case Studies"/>
 </p>
 
-- **多工具协同（破除 `270°` 旋转坍塌 / 局部 CLAHE 增强）与诚实边界分析**（Cases 5–7）：
+- **旋转文字精确校正与暗光/低对比度局部增强（`HR-OCR-Rot` / `LowLight-Blur`）**：
 
 <p align="center">
-  <img src="assets/fig6_cases_multitool_and_boundary.jpg" width="98%" alt="Multi-Tool and Boundary Case Studies"/>
+  <img src="assets/fig6_cases_multitool_and_boundary.jpg" width="98%" alt="Multi-Tool Case Studies"/>
 </p>
 
 ---
 
-## 仓库目录结构
+## 五、仓库目录结构
 
 ```text
 DeepEyes-R1/
@@ -119,29 +216,29 @@ DeepEyes-R1/
 ├── patches/
 │   ├── README.md                          # ms-swift 兼容补丁说明（Qwen2.5-VL + transformers 4.56 + vLLM 0.8.5）
 │   └── ms_swift_qwen25vl_vllm085.patch
-├── assets/                                # 发布级高清训练曲线、帕累托前沿与 Case Study 图表
+├── assets/                                # 训练动态曲线、基准消融图与真实 Case Study 像素回放图
 ├── src/
 │   ├── tools/visual_tools.py              # 有状态三工具执行器（zoom_in / rotate_image / enhance_crop, 2-hop）
 │   ├── verifiers/hybrid_verifier.py       # 分级 Hybrid Verifier（CPU 规则 + math_verify / 远端 Judge 兜底）
 │   ├── plugins/
 │   │   ├── deepeyes_baseline_plugin.py    # Exp-1 单工具 Baseline ms-swift 插件
 │   │   └── deepeyes_multitool_plugin.py   # Exp-3/4/5 有状态多工具 Scheduler + Binary & Composite Reward
-│   └── eval/                              # 全 5 榜并发评测引擎、指标统计（IoU / Drift / 误改率）与汇总工具
+│   └── eval/                              # 5 大基准并发评测引擎、IoU/Drift/误改率指标计算与汇总工具
 ├── scripts/
-│   ├── data/                              # 资产下载、pass@4 难例提纯、SFT/RL 数据与多工具评测集构建
-│   ├── train/                             # Exp-1 ~ Exp-5 全部 Rollout 与训练启动脚本
-│   ├── eval/                              # 单卡 vLLM 评测服务与 3-GPU 全 5 榜并发一键评测脚本
+│   ├── data/                              # 资产下载、pass@4 难例提纯、SFT/RL 数据与专项评测集构建
+│   ├── train/                             # Exp-1 ~ Exp-5 全部异步 Rollout 与训练启动脚本
+│   ├── eval/                              # 单卡 vLLM 评测服务与 3-GPU 并发一键评测脚本
 │   └── analysis/                          # 训练日志提取与高清图表复现脚本
 └── tests/                                 # 插件、工具、评测框架与环境校验单元测试
 ```
 
 ---
 
-## 快速开始与端到端复现（Quick Start）
+## 六、快速开始与端到端复现（Quick Start）
 
 ### 1. 环境安装与 `ms-swift` 补丁
 
-测试环境：**4 × NVIDIA RTX A6000 (48GB)**、Driver `550.67`、CUDA `12.4`、Python `3.11`。
+参考运行环境：4 × NVIDIA RTX A6000 (48GB)、CUDA `12.4`、Python `3.11`。
 
 ```bash
 # 1. 创建虚拟环境并安装 PyTorch CUDA 12.4 + FlashAttention-2
@@ -150,52 +247,52 @@ pip install torch==2.6.0 torchvision==0.21.0 torchaudio==2.6.0 --index-url https
 pip install flash-attn==2.7.4.post1 --no-build-isolation
 pip install -r requirements.txt -c constraints.txt
 
-# 2. 安装 ms-swift 并打上 Qwen2.5-VL + vLLM 0.8.5 权重同步兼容补丁（详见 patches/README.md）
+# 2. 安装 ms-swift 并应用 Qwen2.5-VL + vLLM 0.8.5 权重同步兼容补丁（详见 patches/README.md）
 git clone https://github.com/modelscope/ms-swift.git ../ms-swift
 cd ../ms-swift && git checkout 9e4d40c
 git apply ../DeepEyes-R1/patches/ms_swift_qwen25vl_vllm085.patch
 pip install -e . -c ../DeepEyes-R1/constraints.txt
 cd ../DeepEyes-R1
 
-# 3. 安装本项目为可编辑包并配置本地路径
+# 3. 安装本项目并配置本地目录环境变量
 pip install -e . --no-deps
 cp env.example.sh env.sh   # 按需修改 MODEL_ROOT / DATA_ROOT / LLM_AS_A_JUDGE_BASE
 source env.sh
 ```
 
-运行单元测试验证核心工具、插件与奖励函数工作正常（无需 GPU）：
+运行离线单元测试，验证工具执行器（含 2-hop 像素对齐）、多轮 Scheduler 与 14 场景复合奖励函数正常工作（无需 GPU）：
 
 ```bash
 pytest tests/test_baseline_plugin.py tests/test_multitool_plugin.py tests/test_eval_framework.py
 ```
 
-### 2. 数据准备与防泄漏流水线
+### 2. 数据下载与三阶段流水线构建
 
 ```bash
-# 下载基座 Qwen2.5-VL-7B-Instruct、DeepEyes-Datasets-47k 与 V* / HR-Bench 公开评测集
+# 1. 下载基座 Qwen2.5-VL-7B-Instruct、DeepEyes-Datasets-47k 与 V* / HR-Bench 评测集
 python3 scripts/data/download_assets.py
 python3 scripts/data/verify_all_assets.py
 
-# Phase 1: 两阶段 pass@4 难例提纯 -> 10k 单工具 RL + 300 Val
+# 2. Phase 1: 两阶段 pass@4 难例提纯 -> 10k 单工具 RL + 300 验证集
 python3 scripts/data/prepare_rl_data.py
 
-# Phase 2: 构建零泄漏多工具专项评测集 (HR-OCR-Rot 300 + LowLight-Blur 240) 与 4,680 条 SFT 数据
+# 3. Phase 2: 构建零泄漏多工具专项评测集 (HR-OCR-Rot / LowLight-Blur) 与 4,680 条 SFT 数据
 python3 scripts/data/build_multitool_eval_suites.py
 python3 scripts/data/generate_phase2_sft_data.py
 python3 scripts/data/verify_sft_dataset.py
 
-# Phase 3: 构建多工具 RL 训练集 (10k, 含 15% 均衡旋转/退化分片) 与 360 验证集
+# 4. Phase 3: 构建多工具 RL 训练集 (10k, 含 15% 均衡旋转/无损退化) 与 360 验证集
 python3 scripts/data/prepare_phase3_multitool_rl_data.py
 ```
 
-### 3. 两阶段训练与消融复现
+### 3. 两阶段训练复现（Cold-Start SFT → Multi-Turn DAPO）
 
-#### Stage 1：Cold-Start SFT（`Exp-2`，4 卡 ~1.3h）并 Merge LoRA
+#### Stage 1：Cold-Start SFT（`Exp-2`）并合并 LoRA
 
 ```bash
 bash scripts/train/train_exp2_coldstart_sft.sh "0,1,2,3" 2
 
-# 关键工程规范：RL 前必须先 Merge SFT LoRA，再挂载全新 LoRA
+# RL 阶段前必须先 Merge SFT LoRA 得到独立冷启动权重，再挂载新 LoRA
 CUDA_VISIBLE_DEVICES=0 swift export \
     --model "${MODEL_ROOT}/Qwen2.5-VL-7B-Instruct" \
     --adapters "${OUTPUT_ROOT}/train/exp2_sft_coldstart_7b_lora/<run_dir>/checkpoint-240" \
@@ -203,13 +300,13 @@ CUDA_VISIBLE_DEVICES=0 swift export \
     --output_dir "${OUTPUT_ROOT}/merged/exp2_sft_coldstart_7b"
 ```
 
-#### Stage 2：Multi-Turn DAPO 最终模型（`Exp-5`，1 卡 Rollout + 3 卡训练）
+#### Stage 2：Multi-Turn DAPO（`Exp-5`，1 卡异步 Rollout + 3 卡训练）
 
 ```bash
-# 终端 1：在 GPU 3 启动异步 vLLM Rollout 服务
+# 终端 1：启动异步 vLLM Rollout 服务
 bash scripts/train/start_exp5_rollout.sh 3 8005
 
-# 终端 2：在 GPU 0,1,2 启动 Multi-Turn DAPO 训练（250 steps）
+# 终端 2：启动 Multi-Turn DAPO 训练（250 steps）
 bash scripts/train/train_exp5_dapo.sh "0,1,2" 8005 250
 
 # 训练完成后合并 LoRA 权重用于统一评测
@@ -220,9 +317,9 @@ CUDA_VISIBLE_DEVICES=0 swift export \
     --output_dir "${OUTPUT_ROOT}/merged/exp5_dapo_7b_ckpt250"
 ```
 
-> 同理可通过 `scripts/train/start_exp{1,3,4}_rollout.sh` 与 `scripts/train/train_exp{1,3,4}_*.sh` 完整复现对照线与消融组。
+> 对照与消融实验（`Exp-1` 零冷启动 GRPO、`Exp-3` 二值奖励 GRPO、`Exp-4` 复合奖励 GRPO）均可通过 `scripts/train/start_exp{1,3,4}_rollout.sh` 与 `scripts/train/train_exp{1,3,4}_*.sh` 一键复现。
 
-### 4. 一键全 5 榜并发评测（3×GPU，约 40 分钟）
+### 4. 一键并发评测
 
 ```bash
 bash scripts/eval/eval_model_all5_3gpu.sh \
@@ -231,20 +328,13 @@ bash scripts/eval/eval_model_all5_3gpu.sh \
     0 1 2 8120
 ```
 
-评测结束后自动在 `${OUTPUT_ROOT}/eval/<run_name>/combined_summary.json` 输出 5 榜汇总精度、平均调用次数、工具误改率、Grounding IoU 与多轮漂移率。
+评测完成后将在 `${OUTPUT_ROOT}/eval/<run_name>/` 下自动输出 `V* Bench`、`HR-Bench 4K`、`HR-Bench 8K`、`HR-OCR-Rot`、`LowLight-Blur` 的逐题轨迹 `predictions.jsonl` 与详细统计 `summary.json`（含准确率、调用轮次、工具误改率、Grounding IoU 与多轮定位漂移率）。
 
 ---
 
-## 诚实边界与未来工作（Limitations & Future Work）
+## 七、致谢（Acknowledgements）
 
-- **自适应免调用（`k = 0`）抑制现象**：当前复合奖励对正立清图设定了 $R(k=0) = 1.65 < R(k=1) = 1.80$，在组内相对优势与 Dynamic Sampling 的放大作用下，RL 策略收敛至近乎必调 1 次工具（`no_tool` 占比由 SFT 的 `15%–22%` 降至 `0.3%`），导致 `HR-4K Cross` 等少数全局宏观题略逊于 SFT-Only（`57.50%` vs `58.25%`）。
-- **明确改进方案**：将正立清图免调用答对奖反转为 $R(k=0) = 1.85 > R(k=1) = 1.80$（答错均为 `0`），并在 RL 训练集保留 `10%–15%` 宏观直答样本，即可在维持小目标高精度下进一步学会“简单题 0 轮直答、难题 1 轮直击”。
-
----
-
-## 致谢（Acknowledgements）
-
-本项目构建于以下优秀开源工作之上，特此致谢：
-- [DeepEyes](https://arxiv.org/abs/2505.14362)（ICLR 2026）提出多模态“Thinking with Images”范式与开源 47k 数据集；
+本项目构建于以下优秀开源研究与基础设施之上，特此致谢：
+- [DeepEyes](https://arxiv.org/abs/2505.14362)（ICLR 2026）提出多模态“Thinking with Images”范式与开源 47k 训练数据；
 - [DAPO](https://arxiv.org/abs/2503.14476) 提出 Clip-Higher、Dynamic Sampling、Token-Level Loss 与 Overlong Filtering；
-- [Qwen2.5-VL](https://github.com/QwenLM/Qwen2.5-VL)、[ms-swift](https://github.com/modelscope/ms-swift) 与 [vLLM](https://github.com/vllm-project/vllm) 提供高质量基座与多轮 RL 基础设施。
+- [Qwen2.5-VL](https://github.com/QwenLM/Qwen2.5-VL)、[ms-swift](https://github.com/modelscope/ms-swift) 与 [vLLM](https://github.com/vllm-project/vllm) 提供高质量基座与多轮强化学习框架支持。
