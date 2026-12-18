@@ -16,6 +16,6 @@ Tested against `ms-swift` commit **`9e4d40c`** (`v4.7.0.dev0`).
 git clone https://github.com/modelscope/ms-swift.git
 cd ms-swift
 git checkout 9e4d40c   # or latest compatible commit
-git apply /path/to/DeepEyes-R1/patches/ms_swift_qwen25vl_vllm085.patch
-pip install -e . -c /path/to/DeepEyes-R1/constraints.txt
+git apply /path/to/VisionPilot-R1/patches/ms_swift_qwen25vl_vllm085.patch
+pip install -e . -c /path/to/VisionPilot-R1/constraints.txt
 ```

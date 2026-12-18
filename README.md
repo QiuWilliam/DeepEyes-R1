@@ -1,4 +1,4 @@
-# DeepEyes-R1: Multi-Tool "Thinking with Images" via Cold-Start SFT and Multi-Turn DAPO
+# VisionPilot-R1: Multi-Tool "Thinking with Images" via Cold-Start SFT and Multi-Turn DAPO
 
 <p align="center">
   <img src="https://img.shields.io/badge/Base_Model-Qwen2.5--VL--7B--Instruct-blue" alt="Base Model"/>
@@ -8,7 +8,7 @@
   <img src="https://img.shields.io/badge/License-Apache_2.0-lightgrey" alt="License"/>
 </p>
 
-**DeepEyes-R1** 是一个面向**高分辨率图像细粒度理解与复杂退化视觉推理**的多模态 Agentic Reinforcement Learning（强化学习）开源项目。
+**VisionPilot-R1** 是一个面向**高分辨率图像细粒度理解与复杂退化视觉推理**的多模态 Agentic Reinforcement Learning（强化学习）开源项目。
 
 当人类看一张 4K/8K 超高清街景图、密密麻麻的论文图表、倒置的路牌或光线昏暗的监控画面时，不会只扫一眼就盲猜，而是会**把倒着的图先转正、把暗处调亮、再凑近放大关键细节**。本项目基于 `Qwen2.5-VL-7B-Instruct` 与 [DeepEyes](https://arxiv.org/abs/2505.14362)（ICLR 2026）“Thinking with Images（以图思考）”范式，通过**多视觉工具扩展、难例提纯与零泄漏多阶段数据工程、连续复合过程奖励以及 Multi-Turn DAPO 优化**，教会多模态大模型像人类一样按需调用多种视觉工具、在多轮“思考 → 调工具看新图 → 推理作答”的闭环中精准定位视觉证据并抑制幻觉。
 
@@ -63,7 +63,7 @@ flowchart TD
 
     Exp2 --> Exp4["消融 2 · Exp-4<br/>+ 连续复合过程奖励 Vanilla GRPO<br/>彻底根治 Hacking，暴露后期 55% zero_std 与熵坍塌"]
 
-    Exp2 --> Exp5["最终模型 · Exp-5 (DeepEyes-R1)<br/>+ 同复合奖励 + Multi-Turn DAPO<br/>zero_std 压至 1.1%，全部 5 个基准相对 Exp-4 全面提升"]
+    Exp2 --> Exp5["最终模型 · Exp-5 (VisionPilot-R1)<br/>+ 同复合奖励 + Multi-Turn DAPO<br/>zero_std 压至 1.1%，全部 5 个基准相对 Exp-4 全面提升"]
 ```
 
 ### 3.2 多视觉工具扩展与使用方式（[visual_tools.py](src/tools/visual_tools.py)）
@@ -185,7 +185,7 @@ $$R(\tau) = R_{\text{acc}}(\tau) + R_{\text{format}}(\tau) + \mathbb{I}[R_{\text
 | `Exp-2`: 多工具+自纠错 Cold-Start SFT | 83.25% | **75.00%** | 71.88% | 76.00% | 75.83% | 1.32 | 6.38% | 8 | 0.0799 |
 | `Exp-3`: SFT + 原版二值奖励 GRPO | **85.86%** | 72.25% | 70.62% | 75.33% | 75.83% | 2.20 | 49.38% | 30 | 0.0895 |
 | `Exp-4`: SFT + 连续复合过程奖励 GRPO | 84.82% | 74.12% | 71.50% | 77.00% | 75.42% | 1.15 | 1.38% | 0 | 0.4237 |
-| **`DeepEyes-R1` (`Exp-5`: + Multi-Turn DAPO)** | 85.34% | 74.75% | **72.00%** | **77.67%** | **76.25%** | **1.07** | **0.50%** | **0** | 0.4528 |
+| **`VisionPilot-R1` (`Exp-5`: + Multi-Turn DAPO)** | 85.34% | 74.75% | **72.00%** | **77.67%** | **76.25%** | **1.07** | **0.50%** | **0** | 0.4528 |
 
 **关键结论解读**：
 - **Cold-Start SFT 跨过零冷启动低谷（`Exp-1 → Exp-2`）**：小批零冷启动（`Exp-1`）在全部高分基准上大幅落后于直接作答；引入 4,680 条多工具+自纠错 SFT 后，`V* Bench` 跃升 `+11.52%`、`LowLight-Blur` 跃升 `+14.58%`，一举打通三工具能力与 `99.7%` 格式合规率。
@@ -212,7 +212,7 @@ $$R(\tau) = R_{\text{acc}}(\tau) + R_{\text{format}}(\tau) + \mathbb{I}[R_{\text
   <img src="assets/fig2_reward_hacking_and_optimization_diagnostics.png" width="98%" alt="Optimization Diagnostics and Hacking Eradication"/>
 </p>
 
-### 4.4 真实推理轨迹对比（Cold-Start SFT vs DeepEyes-R1）
+### 4.4 真实推理轨迹对比（Cold-Start SFT vs VisionPilot-R1）
 
 以下真实推理像素回放直观展示了模型如何通过调用放大、旋转与增强工具定位肉眼难辨的细节，以及强化学习如何打破纯 SFT 的机械试探、根治定位漂移与旋转坍塌：
 
@@ -233,7 +233,7 @@ $$R(\tau) = R_{\text{acc}}(\tau) + R_{\text{format}}(\tau) + \mathbb{I}[R_{\text
 ## 五、仓库目录结构
 
 ```text
-DeepEyes-R1/
+VisionPilot-R1/
 ├── README.md
 ├── LICENSE
 ├── pyproject.toml
@@ -277,9 +277,9 @@ pip install -r requirements.txt -c constraints.txt
 # 2. 安装 ms-swift 并应用 Qwen2.5-VL + vLLM 0.8.5 权重同步兼容补丁（详见 patches/README.md）
 git clone https://github.com/modelscope/ms-swift.git ../ms-swift
 cd ../ms-swift && git checkout 9e4d40c
-git apply ../DeepEyes-R1/patches/ms_swift_qwen25vl_vllm085.patch
-pip install -e . -c ../DeepEyes-R1/constraints.txt
-cd ../DeepEyes-R1
+git apply ../VisionPilot-R1/patches/ms_swift_qwen25vl_vllm085.patch
+pip install -e . -c ../VisionPilot-R1/constraints.txt
+cd ../VisionPilot-R1
 
 # 3. 安装本项目并配置本地目录环境变量
 pip install -e . --no-deps

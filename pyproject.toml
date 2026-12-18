@@ -3,9 +3,9 @@ requires = ["setuptools>=68.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "deepeyes-r1"
+name = "visionpilot-r1"
 version = "0.1.0"
-description = "Incentivizing Multi-Tool Thinking with Images via Cold-Start SFT, Composite Process Reward, and Multi-Turn DAPO on 4x RTX A6000"
+description = "VisionPilot-R1: Multi-Tool Thinking with Images via Cold-Start SFT, Composite Process Reward, and Multi-Turn DAPO"
 readme = "README.md"
 license = { text = "Apache-2.0" }
 requires-python = ">=3.10"
